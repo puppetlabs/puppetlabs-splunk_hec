@@ -13,8 +13,6 @@
 plan splunk_hec::acceptance::pe_server_setup(
   Optional[String] $version     = '2023.8.7',
   Optional[Hash]   $pe_settings = { password => 'puppetlabsPi3!', configure_tuning => false },
-  Optional[String] $splunk_url  = undef,
-  Optional[String] $splunk_ip   = undef,
 ) {
   # machines are not yet ready at time of installing the puppetserver, so we wait 15s
   $localhost = get_targets('localhost')
@@ -51,16 +49,19 @@ plan splunk_hec::acceptance::pe_server_setup(
         console_password => $pe_settings['password'],
       )
 
-      # pin the Splunk hostname in /etc/hosts so cert SAN validation works
-      if $splunk_url and $splunk_ip {
-        $splunk_host = regsubst($splunk_url, '^https?://', '')
-        run_command("echo '${splunk_ip} ${splunk_host}' >> /etc/hosts", $server)
-      }
-
-      run_command('puppet agent -t', $server, '_catch_errors' => true)
-
       # create the RBAC token for integration testing against pe_event_forwarding
+      # (also needed by `puppet infrastructure tune` below)
       run_command("echo '${pe_settings['password']}' | puppet access login --username admin --lifetime 12h", $server)
+
+      # The CI PE servers are small, so the default PE service sizing runs them out of memory
+      # during the acceptance run. Write the output of `puppet infrastructure tune` to Hiera
+      # and apply it with an agent run.
+      $cmd = @("CMD")
+        puppet infrastructure tune | sed "s,\\x1B\\[[0-9;]*[a-zA-Z],,g" > /etc/puppetlabs/code/environments/production/data/common.yaml
+        puppet agent -t
+        | CMD
+
+      run_command($cmd, $server, '_catch_errors' => true)
     }
   }
   wait($futures)
