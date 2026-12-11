@@ -27,8 +27,8 @@ jobs:
         echo ::group::bundler environment
          bundle env
         echo ::endgroup::
-    - name: Get Test Matrix
-      id: get-matrix
+    - name: Build Test Matrix
+      id: build-matrix
       run: |
         bundle exec matrix_from_metadata_v3 \
         --provision-exclude docker \
@@ -38,6 +38,13 @@ jobs:
         --platform-exclude sles \
         --platform-exclude redhat-8 \
         --platform-exclude 'ubuntu-(20|24).04'
+    - name: Request nightly Puppet builds
+      id: get-matrix
+      run: |
+        # matrix_from_metadata_v3 only appends "-nightly" when a Forge token is in
+        # the environment. This workflow wants nightly builds unconditionally.
+        out=$(jq -c '.collection |= map(. + "-nightly")' <<<'${{ steps.build-matrix.outputs.matrix }}')
+        echo "matrix=$out" >> $GITHUB_OUTPUT
   Integration:
     name: "${{matrix.platforms.label}}, ${{matrix.collection}}"
     needs:
